@@ -20,14 +20,23 @@ def _absolutize(url, request):
 
 class CategorySerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
+    product_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
         fields = (
             "id", "name", "slug", "parent", "image_url", "image_alt",
             "short_description", "long_description", "sort_order",
+            "show_in_menu", "show_on_homepage", "product_count",
             "meta_title", "meta_description",
         )
+
+    def get_product_count(self, obj):
+        # Annotated by CategoryViewSet; fall back to a query elsewhere.
+        count = getattr(obj, "product_count", None)
+        if count is None:
+            count = obj.products.filter(status="published").count()
+        return count
 
     def get_image_url(self, obj):
         request = self.context.get("request")

@@ -2,8 +2,25 @@ import Link from "next/link";
 import Brand from "./Brand";
 import { Instagram, Facebook, Star, Award, Mail, Phone } from "lucide-react";
 import { BRAND, mailtoUrl } from "@/lib/brand";
+import {
+  API_BASE, FALLBACK_MENU, categoryList, menuCategories, type ShopCategory,
+} from "@/lib/categories";
 
-export default function Footer() {
+async function getMenuCategories(): Promise<ShopCategory[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/categories/`, {
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) return FALLBACK_MENU;
+    const list = menuCategories(categoryList(await res.json()));
+    return list.length ? list : FALLBACK_MENU;
+  } catch {
+    return FALLBACK_MENU;
+  }
+}
+
+export default async function Footer() {
+  const shopCategories = (await getMenuCategories()).slice(0, 8);
   return (
     <footer className="border-t border-neutral-200 mt-24 bg-cream">
       <div className="max-w-page mx-auto px-4 md:px-8 py-12 grid grid-cols-2 md:grid-cols-5 gap-8 text-sm">
@@ -61,10 +78,11 @@ export default function Footer() {
           <h3 className="font-medium mb-3">Shop</h3>
           <ul className="space-y-2 text-neutral-600">
             <li><Link href="/collections/all">All Products</Link></li>
-            <li><Link href="/collections/kurti">Kurti</Link></li>
-            <li><Link href="/collections/saree">Saree</Link></li>
-            <li><Link href="/collections/lehenga">Lehenga</Link></li>
-            <li><Link href="/collections/dress">Dresses</Link></li>
+            {shopCategories.map((c) => (
+              <li key={c.slug}>
+                <Link href={`/collections/${c.slug}`}>{c.name}</Link>
+              </li>
+            ))}
           </ul>
         </div>
         <div>

@@ -5,33 +5,56 @@ import { Search, User, Menu, X, ChevronRight } from "lucide-react";
 import Brand from "./Brand";
 import CartIcon from "./CartIcon";
 import CountrySelect from "./CountrySelect";
+import {
+  API_BASE, FALLBACK_MENU, categoryList, menuCategories, type ShopCategory,
+} from "@/lib/categories";
 
-const NAV = [
-  { label: "Kurti", href: "/collections/kurti" },
-  { label: "Saree", href: "/collections/saree" },
-  { label: "Dress", href: "/collections/dress" },
-  { label: "Lehenga", href: "/collections/lehenga" },
-  { label: "Co-ord", href: "/collections/co-ord-set" },
-  { label: "All", href: "/collections/all" },
-];
+// How many categories fit in the desktop top bar; the drawer shows them all.
+const TOP_BAR_LIMIT = 6;
 
-// Slide-out drawer — the order matches the spec.
-const DRAWER_NAV = [
-  { label: "Home", href: "/" },
-  { label: "New Arrivals", href: "/collections/all?sort=-created_at" },
-  { label: "Bestsellers", href: "/collections/all?featured=true" },
-  { label: "Kurti", href: "/collections/kurti" },
-  { label: "Saree", href: "/collections/saree" },
-  { label: "Lehenga", href: "/collections/lehenga" },
-  { label: "Co-ord", href: "/collections/co-ord-set" },
-  { label: "All", href: "/collections/all" },
-  { label: "Journal", href: "/blogs" },
-  { label: "Wishlist", href: "/account/wishlist" },
-  { label: "About Us", href: "/pages/about-us" },
-];
+const toLink = (c: ShopCategory) => ({
+  label: c.name,
+  href: `/collections/${c.slug}`,
+});
 
 export default function Header() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Menu categories come from admin (Catalog -> Categories -> "Show in menu").
+  const [menu, setMenu] = useState<ShopCategory[]>(FALLBACK_MENU);
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`${API_BASE}/api/categories/`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!alive || !data) return;
+        const list = menuCategories(categoryList(data));
+        if (list.length) setMenu(list);
+      })
+      .catch(() => {
+        /* keep the fallback menu */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const NAV = [
+    ...menu.slice(0, TOP_BAR_LIMIT).map(toLink),
+    { label: "All", href: "/collections/all" },
+  ];
+
+  // Slide-out drawer
+  const DRAWER_NAV = [
+    { label: "Home", href: "/" },
+    { label: "New Arrivals", href: "/collections/all?sort=-created_at" },
+    { label: "Bestsellers", href: "/collections/all?featured=true" },
+    ...menu.map(toLink),
+    { label: "All", href: "/collections/all" },
+    { label: "Journal", href: "/blogs" },
+    { label: "Wishlist", href: "/account/wishlist" },
+    { label: "About Us", href: "/pages/about-us" },
+  ];
 
   // Lock body scroll while the drawer is open
   useEffect(() => {
@@ -115,7 +138,7 @@ export default function Header() {
           <nav className="overflow-y-auto h-[calc(100%-4rem)]">
             <ul className="flex flex-col">
               {DRAWER_NAV.map((n) => (
-                <li key={n.label}>
+                <li key={n.href}>
                   <Link
                     href={n.href}
                     onClick={() => setDrawerOpen(false)}

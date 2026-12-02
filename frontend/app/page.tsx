@@ -7,6 +7,7 @@ import GoogleReviews from "@/components/GoogleReviews";
 import NewsletterForm from "@/components/NewsletterForm";
 import { Truck, RotateCcw, ShieldCheck, Globe, Award, RefreshCcw, Banknote, Timer } from "lucide-react";
 import { BRAND } from "@/lib/brand";
+import { categoryList, homepageCategories } from "@/lib/categories";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -15,8 +16,8 @@ async function getCategories() {
     const res = await fetch(`${API}/api/categories/`, {
       next: { revalidate: 300 },
     });
-    const data = await res.json();
-    return data.results || [];
+    if (!res.ok) return [];
+    return categoryList(await res.json());
   } catch {
     return [];
   }
@@ -39,7 +40,8 @@ export default async function HomePage() {
     getCategories(),
     getBanners(),
   ]);
-  const primaryCategories = categories.slice(0, 6);
+  // Tiles are chosen in admin: Catalog -> Categories -> "Show on homepage".
+  const primaryCategories = homepageCategories(categories);
   const heroBanners = banners.filter((b: any) => b.kind !== "split");
   const splitBanners = banners.filter((b: any) => b.kind === "split").slice(0, 2);
 

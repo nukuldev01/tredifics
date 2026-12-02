@@ -46,11 +46,67 @@ class ProductShowcaseInline(admin.TabularInline):
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "parent", "sort_order", "is_active")
-    list_editable = ("sort_order", "is_active")
-    list_filter = ("is_active",)
+    list_display = (
+        "thumb", "name", "product_count", "sort_order",
+        "is_active", "show_in_menu", "show_on_homepage",
+    )
+    list_display_links = ("thumb", "name")
+    list_editable = ("sort_order", "is_active", "show_in_menu", "show_on_homepage")
+    list_filter = ("is_active", "show_in_menu", "show_on_homepage")
     search_fields = ("name",)
     prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("image_preview",)
+    fieldsets = (
+        ("Basics", {
+            "fields": ("name", "slug", "parent", "sort_order", "is_active"),
+        }),
+        ("Where it shows on the website", {
+            "fields": ("show_in_menu", "show_on_homepage"),
+            "description": (
+                "Menu = header + footer links. Homepage = 'Shop by Category' "
+                "tiles (ordered by Sort order). Categories with no published "
+                "products are hidden automatically."
+            ),
+        }),
+        ("Image", {"fields": ("image", "image_preview", "image_alt")}),
+        ("Description", {"fields": ("short_description", "long_description")}),
+        ("SEO", {
+            "fields": ("meta_title", "meta_description"),
+            "classes": ("collapse",),
+        }),
+    )
+
+    def get_queryset(self, request):
+        from django.db.models import Count, Q
+        return super().get_queryset(request).annotate(
+            _product_count=Count(
+                "products",
+                filter=Q(products__status=Product.STATUS_PUBLISHED),
+                distinct=True,
+            )
+        )
+
+    def product_count(self, obj):
+        return obj._product_count
+    product_count.short_description = "Published products"
+    product_count.admin_order_field = "_product_count"
+
+    def thumb(self, obj):
+        if obj.image:
+            from django.utils.html import format_html
+            return format_html(
+                '<img src="{}" style="height:40px;width:32px;object-fit:cover;border-radius:4px;" />',
+                obj.image.url,
+            )
+        return "—"
+    thumb.short_description = "Image"
+
+    def image_preview(self, obj):
+        if obj and obj.pk and obj.image:
+            from django.utils.html import format_html
+            return format_html('<img src="{}" style="max-height:160px;border-radius:6px;" />', obj.image.url)
+        return "No image uploaded — the homepage tile will use the first product photo."
+    image_preview.short_description = "Preview"
 
 
 @admin.register(Color)

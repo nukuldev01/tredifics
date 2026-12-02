@@ -31,3 +31,6 @@ Thumbs.db
 *.swp
 .idea/
 .vscode/
+
+# Local server audit files (DB dumps, reports) — never commit
+server-audit/

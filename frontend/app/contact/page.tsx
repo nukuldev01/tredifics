@@ -1,6 +1,7 @@
 import { Mail, Phone, Instagram, Facebook, Star, MessageCircle } from "lucide-react";
 import { BRAND, mailtoUrl, whatsappUrl } from "@/lib/brand";
 import Brand from "@/components/Brand";
+import ContactForm from "@/components/ContactForm";
 
 export const metadata = {
   title: "Contact us — Tredific®",
@@ -80,6 +81,14 @@ export default function ContactPage() {
           </li>
         ))}
       </ul>
+
+      <section className="mt-12">
+        <h2 className="font-serif text-2xl">Send us a message</h2>
+        <p className="mt-1 mb-5 text-sm text-neutral-600">
+          Questions about sizing, an order, returns or anything else.
+        </p>
+        <ContactForm />
+      </section>
 
       <div className="mt-12 border-t pt-6 text-xs text-neutral-500">
         <p>

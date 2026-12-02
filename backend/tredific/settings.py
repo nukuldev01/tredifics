@@ -35,7 +35,7 @@ if not DEBUG and SECRET_KEY == "dev-only-change-me":
 ADMIN_URL = config("ADMIN_URL", default="admin/")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "tredific.apps.TredificAdminConfig",  # admin with dashboard home
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

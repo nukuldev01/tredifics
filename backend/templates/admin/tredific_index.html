@@ -1,0 +1,172 @@
+{% extends "admin/index.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* Django's dashboard.css pins this page to 600px; use the full width. */
+  .dashboard #content{width:auto;max-width:1500px}
+  .dashboard #content-main{max-width:900px}
+  .td-wrap{margin:0 0 30px}
+  .td-ranges{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+  .td-ranges a{padding:6px 12px;border:1px solid var(--hairline-color);border-radius:16px;text-decoration:none;color:var(--body-fg)}
+  .td-ranges a.on{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+  .td-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  .td-card{background:var(--body-bg);border:1px solid var(--hairline-color);border-radius:8px;padding:14px 16px}
+  .td-card h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--body-quiet-color);background:none;padding:0}
+  .td-big{font-size:26px;font-weight:600;line-height:1.2;color:var(--body-fg)}
+  .td-sub{color:var(--body-quiet-color);font-size:12px;margin-top:2px}
+  .td-wide{grid-column:1/-1}
+  .td-list{list-style:none;margin:0;padding:0}
+  .td-list li{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--hairline-color);font-size:13px;list-style:none}
+  .td-list li:last-child{border-bottom:0}
+  .td-warn{color:#ba2121;font-weight:600}
+  .td-ok{color:#2e7d32}
+  .td-chart{display:flex;align-items:flex-end;gap:3px;height:140px;padding-top:8px}
+  .td-bar{flex:1;background:var(--primary);min-height:2px;border-radius:2px 2px 0 0;opacity:.85}
+  .td-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--body-quiet-color);margin-top:4px}
+  .td-table{width:100%;font-size:13px}
+  .td-table td,.td-table th{padding:6px 8px}
+  .td-note{font-size:12px;color:var(--body-quiet-color);margin-top:8px}
+</style>
+{% endblock %}
+
+{# Rendered in content_title so it spans the full width, above the  #}
+{# default two-column app list + "Recent actions" sidebar.           #}
+{% block content_title %}
+{% if title %}<h1>{{ title }}</h1>{% endif %}
+<div class="td-wrap">
+  <div class="td-ranges">
+    {% for key, label in ranges.items %}
+      <a href="?range={{ key }}" class="{% if key == range_key %}on{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </div>
+
+  <div class="td-grid">
+    <div class="td-card">
+      <h3>Sales (paid) · {{ dash.range_label }}</h3>
+      {% for r in dash.revenue %}
+        <div class="td-big">{{ r.total }}</div>
+        <div class="td-sub">{{ r.count }} paid order{{ r.count|pluralize }} · avg {{ r.aov }} · {{ r.currency }}</div>
+      {% empty %}
+        <div class="td-big">₹0</div><div class="td-sub">No paid orders in this period</div>
+      {% endfor %}
+    </div>
+
+    <div class="td-card">
+      <h3>Orders · {{ dash.range_label }}</h3>
+      <ul class="td-list">
+        {% for s in dash.statuses %}
+          <li><a href="{{ s.url }}">{{ s.label }}</a><strong>{{ s.count }}</strong></li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Needs attention</h3>
+      <ul class="td-list">
+        <li><span>Unpaid open orders</span><strong {% if dash.unpaid %}class="td-warn"{% endif %}>{{ dash.unpaid }}</strong></li>
+        <li><span>Failed payments</span><strong {% if dash.failed_payments %}class="td-warn"{% endif %}>{{ dash.failed_payments }}</strong></li>
+        <li><a href="{{ dash.reviews.pending_url }}">Reviews to approve</a><strong {% if dash.reviews.pending %}class="td-warn"{% endif %}>{{ dash.reviews.pending }}</strong></li>
+        <li><a href="{{ dash.support.url }}">New support messages</a><strong {% if dash.support.new %}class="td-warn"{% endif %}>{{ dash.support.new }}</strong></li>
+        <li><a href="{{ dash.emails.failed_url }}">Failed emails</a><strong {% if dash.emails.failed %}class="td-warn"{% endif %}>{{ dash.emails.failed }}</strong></li>
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Customers · {{ dash.range_label }}</h3>
+      <div class="td-big">{{ dash.customers.new }}</div>
+      <div class="td-sub">new sign-ups · {{ dash.customers.total }} total · {{ dash.customers.opt_in }} opted in to marketing</div>
+      <div class="td-sub" style="margin-top:10px"><a href="{{ dash.newsletter.url }}">Newsletter</a>: {{ dash.newsletter.new }} new · {{ dash.newsletter.total }} active</div>
+    </div>
+
+    <div class="td-card td-wide">
+      <h3>Paid revenue per {% if range_key == "all" %}month{% else %}day{% endif %} (INR) · peak {{ dash.chart.max }}</h3>
+      <div class="td-chart">
+        {% for b in dash.chart.bars %}<div class="td-bar" style="height:{{ b.pct }}%" title="{{ b.label }}: {{ b.text }}"></div>{% endfor %}
+      </div>
+      <div class="td-axis"><span>{{ dash.chart.bars.0.label }}</span><span>{% with dash.chart.bars|last as l %}{{ l.label }}{% endwith %}</span></div>
+    </div>
+
+    <div class="td-card td-wide">
+      <h3>Latest orders · <a href="{{ dash.order_url }}">see all</a></h3>
+      <table class="td-table">
+        <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Payment</th><th>Country</th><th>Date</th></tr></thead>
+        <tbody>
+        {% for o in dash.latest_orders %}
+          <tr><td><a href="{{ o.url }}">{{ o.id }}</a></td><td>{{ o.email }}</td><td>{{ o.total }}</td><td>{{ o.status }}</td>
+          <td class="{% if o.payment == 'Paid' %}td-ok{% elif o.payment == 'Failed' %}td-warn{% endif %}">{{ o.payment }}</td><td>{{ o.country }}</td><td>{{ o.when|date:"d M Y, H:i" }}</td></tr>
+        {% empty %}<tr><td colspan="7">No orders yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="td-card">
+      <h3>Top products (paid) · {{ dash.range_label }}</h3>
+      <ul class="td-list">
+        {% for p in dash.top_products %}<li><span>{{ p.name }}</span><span>{{ p.qty }} · {{ p.revenue }}</span></li>
+        {% empty %}<li>No sales in this period</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Countries (paid orders)</h3>
+      <ul class="td-list">
+        {% for c in dash.countries %}<li><span>{{ c.shipping_country }}</span><strong>{{ c.n }}</strong></li>
+        {% empty %}<li>No paid orders in this period</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Inventory</h3>
+      <ul class="td-list">
+        <li><span>Variants out of stock</span><strong {% if dash.out_of_stock %}class="td-warn"{% endif %}>{{ dash.out_of_stock }}</strong></li>
+        <li><span>Products listed "In stock" but 0 units</span><strong {% if dash.sold_out_but_listed %}class="td-warn"{% endif %}>{{ dash.sold_out_but_listed }}</strong></li>
+      </ul>
+      <div class="td-sub" style="margin-top:8px">Low stock (≤ {{ dash.low_stock_limit }} left):</div>
+      <ul class="td-list">
+        {% for v in dash.low_stock %}<li><a href="{{ v.url }}">{{ v.name }}</a><strong>{{ v.stock }}</strong></li>
+        {% empty %}<li>None</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Reviews</h3>
+      <div class="td-big">{% if dash.reviews.avg %}{{ dash.reviews.avg|floatformat:1 }}★{% else %}—{% endif %}</div>
+      <div class="td-sub">average approved rating · {{ dash.reviews.new }} new in period</div>
+      <ul class="td-list" style="margin-top:8px">
+        {% for r in dash.reviews.latest %}<li><a href="{{ r.url }}">{{ r.text|truncatechars:48 }}</a><span class="{% if r.approved %}td-ok{% else %}td-warn{% endif %}">{% if r.approved %}live{% else %}pending{% endif %}</span></li>
+        {% empty %}<li>No reviews yet</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Support messages</h3>
+      <div class="td-big">{{ dash.support.new }}</div>
+      <div class="td-sub">unread · {{ dash.support.in_range }} received in period</div>
+      <ul class="td-list" style="margin-top:8px">
+        {% for m in dash.support.latest %}<li><a href="{{ m.url }}">{{ m.text|truncatechars:44 }}</a><span>{{ m.status }}</span></li>
+        {% empty %}<li>No messages yet</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Emails · {{ dash.range_label }}</h3>
+      <div class="td-big"><span class="td-ok">{{ dash.emails.sent }}</span> / <span {% if dash.emails.failed %}class="td-warn"{% endif %}>{{ dash.emails.failed }}</span></div>
+      <div class="td-sub">sent / failed (order confirmations, login OTPs, support alerts)</div>
+      {% if dash.emails.last_error %}<div class="td-note td-warn">Last error: {{ dash.emails.last_error }}</div>{% endif %}
+    </div>
+
+    <div class="td-card">
+      <h3>Most wishlisted</h3>
+      <ul class="td-list">
+        {% for w in dash.wishlist %}<li><span>{{ w.product__name|truncatechars:40 }}</span><strong>{{ w.n }}</strong></li>
+        {% empty %}<li>No wishlists yet</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="td-card">
+      <h3>Website traffic</h3>
+      <div class="td-sub">Not connected yet. Visitors, top pages and traffic sources will show here once Google Analytics 4 is added to the site.</div>
+    </div>
+  </div>
+</div>
+<h2 style="margin:10px 0">All sections</h2>
+{% endblock %}

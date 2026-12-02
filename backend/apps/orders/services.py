@@ -2,12 +2,12 @@
 import logging
 from decimal import Decimal
 
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
 
 from apps.catalog.models import ProductVariant
+from apps.content.mail import send_logged_mail
 from apps.shipping.models import ShippingRate
 
 from .models import Order, OrderItem
@@ -150,15 +150,8 @@ def send_order_confirmation(order: Order):
         + f"\nTotal: {order.currency} {order.grand_total}\n\n"
         + "We'll email you again as soon as it ships.\n— Team Tredific"
     )
-    try:
-        send_mail(
-            subject=f"Tredific order {order.display_id} confirmed",
-            message=body,
-            from_email=None,
-            recipient_list=[order.email],
-            fail_silently=False,
-        )
-    except Exception:
-        logger.exception(
-            "Order confirmation email failed for %s", order.display_id
-        )
+    # Logged in admin under Content -> Email logs (success or the error).
+    send_logged_mail(
+        f"Tredific order {order.display_id} confirmed", body, order.email,
+        kind="order_confirmation",
+    )

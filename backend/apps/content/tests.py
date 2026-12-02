@@ -57,3 +57,61 @@ class NewsletterTests(APITestCase):
             "/api/content/newsletter/", {"email": "not-an-email"}, format="json"
         )
         self.assertEqual(res.status_code, 400)
+
+
+class ContactAndEmailLogTests(APITestCase):
+    def test_contact_message_saved_and_alert_logged(self):
+        from django.core import mail
+        from .models import ContactMessage, EmailLog
+        res = self.client.post("/api/content/contact/", {
+            "name": "Asha", "email": "asha@example.com", "phone": "999",
+            "order_id": "TRD-1", "subject": "Size", "message": "Need XL",
+        }, format="json")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(ContactMessage.objects.get().status, "new")
+        self.assertEqual(len(mail.outbox), 1)
+        log = EmailLog.objects.get()
+        self.assertTrue(log.success)
+        self.assertEqual(log.kind, EmailLog.KIND_CONTACT)
+
+    def test_contact_requires_message(self):
+        res = self.client.post("/api/content/contact/", {
+            "name": "A", "email": "a@example.com"}, format="json")
+        self.assertEqual(res.status_code, 400)
+
+    def test_failed_email_is_logged_not_raised(self):
+        from unittest import mock
+        from .mail import send_logged_mail
+        from .models import EmailLog
+        with mock.patch("apps.content.mail.send_mail", side_effect=OSError("smtp down")):
+            ok = send_logged_mail("s", "m", "x@example.com", kind="login_otp")
+        self.assertFalse(ok)
+        log = EmailLog.objects.get()
+        self.assertFalse(log.success)
+        self.assertIn("smtp down", log.error)
+
+
+@override_settings(
+    STATICFILES_STORAGE="django.contrib.staticfiles.storage.StaticFilesStorage")
+class AdminDashboardTests(APITestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.admin = get_user_model().objects.create_superuser(
+            username="boss", email="boss@example.com", password="pw-12345-x")
+
+    def test_dashboard_renders_for_every_range(self):
+        from decimal import Decimal
+        from apps.orders.models import Order
+        Order.objects.create(email="c@example.com", shipping_address={},
+                             grand_total=Decimal("1500"),
+                             payment_status=Order.PAYMENT_PAID, status="confirmed")
+        self.client.force_login(self.admin)
+        for r in ["today", "7", "30", "90", "all", "bogus"]:
+            res = self.client.get(f"/admin/?range={r}")
+            self.assertEqual(res.status_code, 200, r)
+            self.assertContains(res, "Sales (paid)")
+        self.assertContains(self.client.get("/admin/?range=30"), "₹1,500")
+
+    def test_dashboard_needs_login(self):
+        res = self.client.get("/admin/")
+        self.assertEqual(res.status_code, 302)

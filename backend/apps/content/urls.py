@@ -9,4 +9,5 @@ urlpatterns = [
     path("reels/", views.ReelListView.as_view(), name="reels"),
     path("popup-reviews/", views.PopupReviewListView.as_view(), name="popup-reviews"),
     path("newsletter/", views.NewsletterSubscribeView.as_view(), name="newsletter"),
+    path("contact/", views.ContactMessageCreateView.as_view(), name="contact-message"),
 ]

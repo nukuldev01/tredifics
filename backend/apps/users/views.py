@@ -2,7 +2,7 @@ import secrets
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.core.mail import send_mail
+from apps.content.mail import send_logged_mail
 from django.utils import timezone
 from django_ratelimit.decorators import ratelimit
 from django.utils.decorators import method_decorator
@@ -81,15 +81,14 @@ class OTPRequestView(generics.GenericAPIView):
             code=code,
             expires_at=timezone.now() + timedelta(minutes=10),
         )
-        send_mail(
-            subject="Your Tredific® login code",
-            message=(
+        send_logged_mail(
+            "Your Tredific® login code",
+            (
                 f"Your verification code is {code}. It expires in 10 minutes.\n\n"
                 "If you did not request this code, you can ignore this email."
             ),
-            from_email=None,
-            recipient_list=[email],
-            fail_silently=True,
+            email,
+            kind="login_otp",
         )
         return Response({"detail": "OTP sent"})
 

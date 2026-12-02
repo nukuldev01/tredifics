@@ -210,3 +210,59 @@ class NewsletterSubscriber(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class ContactMessage(models.Model):
+    """Support / contact-form message from the website, read in admin."""
+    STATUS_NEW = "new"
+    STATUS_READ = "read"
+    STATUS_REPLIED = "replied"
+    STATUS_CHOICES = [
+        (STATUS_NEW, "New"), (STATUS_READ, "Read"), (STATUS_REPLIED, "Replied"),
+    ]
+
+    name = models.CharField(max_length=120)
+    email = models.EmailField()
+    phone = models.CharField(max_length=30, blank=True)
+    order_id = models.CharField(
+        max_length=40, blank=True, help_text="Order number, if the customer gave one.",
+    )
+    subject = models.CharField(max_length=200, blank=True)
+    message = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_NEW)
+    admin_notes = models.TextField(blank=True, help_text="Internal notes — never shown to the customer.")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "support message"
+
+    def __str__(self):
+        return f"{self.name} — {self.subject or self.message[:40]}"
+
+
+class EmailLog(models.Model):
+    """One row per email the site tried to send, so admin can see failures."""
+    KIND_ORDER = "order_confirmation"
+    KIND_OTP = "login_otp"
+    KIND_CONTACT = "contact_alert"
+    KIND_OTHER = "other"
+    KIND_CHOICES = [
+        (KIND_ORDER, "Order confirmation"),
+        (KIND_OTP, "Login OTP"),
+        (KIND_CONTACT, "Support message alert"),
+        (KIND_OTHER, "Other"),
+    ]
+
+    to = models.CharField(max_length=254)
+    subject = models.CharField(max_length=255)
+    kind = models.CharField(max_length=30, choices=KIND_CHOICES, default=KIND_OTHER)
+    success = models.BooleanField(default=False)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{'OK' if self.success else 'FAILED'} {self.kind} → {self.to}"

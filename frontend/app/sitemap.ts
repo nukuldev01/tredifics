@@ -40,9 +40,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { results: [] }
   );
 
-  // Pull up to ~1000 products for the sitemap
+  // Pull up to ~5000 products for the sitemap (the catalog is ~1,200 today;
+  // the old 10-page cap silently dropped everything after 1,000).
   const products: { slug: string; updated_at?: string }[] = [];
-  for (let page = 1; page <= 10; page++) {
+  for (let page = 1; page <= 50; page++) {
     const data = await safeFetch<{ results: any[]; next: string | null }>(
       `/api/products/?page=${page}&page_size=100`,
       { results: [], next: null }

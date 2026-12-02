@@ -1,3 +1,4 @@
+from django.db.models import Count, Q
 from django.utils.decorators import method_decorator
 from django_ratelimit.decorators import ratelimit
 from rest_framework import generics, permissions, status, viewsets
@@ -20,11 +21,33 @@ from .serializers import (
 )
 
 
+class CategoryPagination(PageNumberPagination):
+    # Categories are few; return them all in one page so menus and the
+    # homepage never silently miss any (the global default is 24).
+    page_size = 100
+    page_size_query_param = "page_size"
+    max_page_size = 200
+
+
 class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Category.objects.filter(is_active=True)
     serializer_class = CategorySerializer
     lookup_field = "slug"
     authentication_classes = []  # public endpoint — ignore any stale JWT
+    pagination_class = CategoryPagination
+
+    def get_queryset(self):
+        qs = Category.objects.filter(is_active=True).annotate(
+            product_count=Count(
+                "products",
+                filter=Q(products__status=Product.STATUS_PUBLISHED),
+                distinct=True,
+            )
+        ).order_by("sort_order", "name")  # GROUP BY drops Meta.ordering
+        if self.action == "list":
+            # Hide empty categories from menus / homepage. A direct link to
+            # an empty category page still works (retrieve).
+            qs = qs.filter(product_count__gt=0)
+        return qs
 
 
 class ColorListView(generics.ListAPIView):

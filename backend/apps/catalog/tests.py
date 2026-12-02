@@ -103,3 +103,56 @@ class WishlistTests(APITestCase):
             "/api/wishlist/toggle/", {"product_id": self.product.id}, format="json"
         )
         self.assertFalse(removed.data["wishlisted"])
+
+
+class CategoryAPITests(APITestCase):
+    def _cat(self, name, products=0, **kw):
+        cat = Category.objects.create(name=name, slug=name.lower(), **kw)
+        for i in range(products):
+            Product.objects.create(
+                name=f"{name} {i}", slug=f"{name.lower()}-{i}",
+                sku=f"SKU-{name}-{i}", category=cat, price=Decimal("999"),
+            )
+        return cat
+
+    def test_list_hides_empty_and_inactive(self):
+        self._cat("Full", products=2)
+        self._cat("Empty")
+        self._cat("Hidden", products=1, is_active=False)
+        res = self.client.get("/api/categories/")
+        self.assertEqual(res.status_code, 200)
+        slugs = [c["slug"] for c in res.data["results"]]
+        self.assertEqual(slugs, ["full"])
+        self.assertEqual(res.data["results"][0]["product_count"], 2)
+
+    def test_draft_products_not_counted(self):
+        cat = self._cat("Mixed", products=1)
+        Product.objects.create(name="d", slug="d", sku="SKU-D", category=cat,
+                               price=Decimal("1"), status=Product.STATUS_DRAFT)
+        res = self.client.get("/api/categories/")
+        self.assertEqual(res.data["results"][0]["product_count"], 1)
+
+    def test_flags_exposed(self):
+        self._cat("Flag", products=1, show_in_menu=False, show_on_homepage=True)
+        c = self.client.get("/api/categories/").data["results"][0]
+        self.assertFalse(c["show_in_menu"])
+        self.assertTrue(c["show_on_homepage"])
+
+    def test_more_than_24_categories_returned(self):
+        for i in range(30):
+            self._cat(f"Cat{i:02d}", products=1)
+        res = self.client.get("/api/categories/")
+        self.assertEqual(len(res.data["results"]), 30)
+
+    def test_empty_category_detail_still_works(self):
+        self._cat("Empty")
+        res = self.client.get("/api/categories/empty/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["product_count"], 0)
+
+    def test_list_ordered_by_sort_order_then_name(self):
+        self._cat("Bbb", products=1, sort_order=2)
+        self._cat("Aaa", products=1, sort_order=2)
+        self._cat("Zzz", products=1, sort_order=1)
+        slugs = [c["slug"] for c in self.client.get("/api/categories/").data["results"]]
+        self.assertEqual(slugs, ["zzz", "aaa", "bbb"])

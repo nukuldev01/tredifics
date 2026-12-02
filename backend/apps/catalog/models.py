@@ -24,6 +24,14 @@ class Category(models.Model):
     long_description = models.TextField(blank=True)
     sort_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    show_in_menu = models.BooleanField(
+        default=True,
+        help_text="Show this category in the website header menu and footer.",
+    )
+    show_on_homepage = models.BooleanField(
+        default=False,
+        help_text="Show this category as a tile in 'Shop by Category' on the homepage.",
+    )
     meta_title = models.CharField(max_length=200, blank=True)
     meta_description = models.CharField(max_length=300, blank=True)
 

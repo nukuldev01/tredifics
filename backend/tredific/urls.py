@@ -26,4 +26,4 @@ if settings.DEBUG:
 
 admin.site.site_header = "Tredific® Admin"
 admin.site.site_title = "Tredific® Admin"
-admin.site.index_title = "Operations"
+admin.site.index_title = "Dashboard"

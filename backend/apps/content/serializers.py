@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from .models import (
-    Banner, HomepageSection, PopupReview, Reel, StaticPage, Testimonial,
+    Banner, HomepageSection, PopupReview, Reel, StaticPage, Testimonial, ContactMessage,
 )
 
 
@@ -149,3 +149,10 @@ class PopupReviewSerializer(serializers.ModelSerializer):
 
 class NewsletterSubscriberSerializer(serializers.Serializer):
     email = serializers.EmailField()
+
+
+class ContactMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContactMessage
+        fields = ("name", "email", "phone", "order_id", "subject", "message")
+        extra_kwargs = {"message": {"max_length": 5000}}
