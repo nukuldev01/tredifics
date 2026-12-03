@@ -115,3 +115,18 @@ class AdminDashboardTests(APITestCase):
     def test_dashboard_needs_login(self):
         res = self.client.get("/admin/")
         self.assertEqual(res.status_code, 302)
+
+
+class ReelEmbedTests(APITestCase):
+    def test_instagram_links_become_embed_urls(self):
+        from .models import Reel
+        cases = {
+            "https://www.instagram.com/tredific/reel/C6SY3v6v6gE/": "C6SY3v6v6gE",
+            "https://www.instagram.com/reel/DJgVg5cvvps/?igsh=abc": "DJgVg5cvvps",
+            "https://www.instagram.com/p/ABC_123/": "ABC_123",
+        }
+        for i, (url, code) in enumerate(cases.items()):
+            Reel.objects.create(title=f"r{i}", embed_url=url, sort_order=i)
+        res = self.client.get("/api/content/reels/")
+        got = [r["embed_iframe_src"] for r in res.data]
+        self.assertEqual(got, [f"https://www.instagram.com/reel/{c}/embed/" for c in cases.values()])

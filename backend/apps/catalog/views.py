@@ -1,8 +1,11 @@
-from django.db.models import Count, Q
+from django.db.models import Avg, Count, Q
+from django.db.models.functions import Coalesce
 from django.utils.decorators import method_decorator
 from django_ratelimit.decorators import ratelimit
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.filters import OrderingFilter, SearchFilter
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -63,20 +66,46 @@ class StandardResultsSetPagination(PageNumberPagination):
     max_page_size = 100
 
 
-class ProductViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = (
-        Product.objects.filter(status=Product.STATUS_PUBLISHED)
-        .select_related("category")
-        .prefetch_related("images", "variants__color", "reviews",
-                          "faqs", "showcase")
+def with_list_annotations(qs):
+    """Effective price + approved-review stats in the main query, so product
+    lists don't run 2 extra queries per product."""
+    approved = Q(reviews__is_approved=True)
+    return qs.annotate(
+        eff_price=Coalesce("sale_price", "price"),
+        avg_rating=Avg("reviews__rating", filter=approved),
+        approved_review_count=Count("reviews", filter=approved, distinct=True),
     )
+
+
+class EffectivePriceOrdering(OrderingFilter):
+    """`?ordering=price` sorts by the price customers pay (sale price first)."""
+
+    def get_ordering(self, request, queryset, view):
+        ordering = super().get_ordering(request, queryset, view)
+        if not ordering:
+            return ordering
+        return [
+            {"price": "eff_price", "-price": "-eff_price"}.get(f, f) for f in ordering
+        ]
+
+
+class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = StandardResultsSetPagination
+    filter_backends = (DjangoFilterBackend, SearchFilter, EffectivePriceOrdering)
     lookup_field = "slug"
     authentication_classes = []  # public endpoint — ignore any stale JWT
     filterset_class = ProductFilter
     search_fields = ("name", "description", "sku")
-    ordering_fields = ("price", "created_at", "name")
+    ordering_fields = ("price", "eff_price", "created_at", "name")
     ordering = ("-created_at",)
+
+    def get_queryset(self):
+        return with_list_annotations(
+            Product.objects.filter(status=Product.STATUS_PUBLISHED)
+            .select_related("category")
+            .prefetch_related("images", "variants__color", "faqs", "showcase",
+                              "attributes")
+        )
 
     def get_serializer_class(self):
         if self.action == "retrieve":
@@ -94,7 +123,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             qs.values_list("variants__size", flat=True)
             .exclude(variants__size__isnull=True)
         ))
-        prices = [float(p) for p in qs.values_list("price", flat=True) if p is not None]
+        prices = [float(p) for p in qs.values_list("eff_price", flat=True) if p is not None]
         return Response({
             "colors": [c for c in colors if c],
             "sizes": [s for s in sizes if s],
@@ -107,14 +136,16 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     def related(self, request, slug=None):
         """Return up to 8 related products in the same category, excluding self."""
         product = self.get_object()
-        qs = (
+        qs = with_list_annotations(
             Product.objects.filter(
                 status=Product.STATUS_PUBLISHED, category=product.category,
             )
             .exclude(pk=product.pk)
-            .prefetch_related("images", "variants__color")[:8]
+            .prefetch_related("images", "variants__color")
+        )[:8]
+        return Response(
+            ProductListSerializer(qs, many=True, context={"request": request}).data
         )
-        return Response(ProductListSerializer(qs, many=True).data)
 
 
 @method_decorator(
@@ -180,11 +211,14 @@ class WishlistViewSet(viewsets.ModelViewSet):
     """Per-user wishlist. GET /api/wishlist/ + POST + DELETE /api/wishlist/<id>/."""
     serializer_class = WishlistSerializer
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = None  # return the whole wishlist (was capped at 24)
 
     def get_queryset(self):
         return (
-            Wishlist.objects.filter(user=self.request.user)
-            .select_related("product")
+            Wishlist.objects.filter(
+                user=self.request.user, product__status=Product.STATUS_PUBLISHED,
+            )
+            .select_related("product", "product__category")
             .prefetch_related("product__images", "product__variants__color")
         )
 

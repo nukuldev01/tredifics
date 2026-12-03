@@ -128,6 +128,8 @@ def mark_order_paid(order_pk, payment_id: str = ""):
             ProductVariant.objects.filter(pk=item.variant_id).update(
                 stock=Greatest(F("stock") - item.quantity, 0)
             )
+    from apps.catalog.models import sync_in_stock
+    sync_in_stock([i.product_id for i in order.items.all()])
     order.payment_status = Order.PAYMENT_PAID
     if order.status == Order.STATUS_PENDING:
         order.status = Order.STATUS_CONFIRMED
@@ -155,3 +157,66 @@ def send_order_confirmation(order: Order):
         f"Tredific order {order.display_id} confirmed", body, order.email,
         kind="order_confirmation",
     )
+
+
+STATUS_EMAILS = {
+    Order.STATUS_SHIPPED: (
+        "Your Tredific order {id} has shipped",
+        "Good news — your order {id} is on its way.{tracking}\n\n"
+        "Questions? Just reply to this email or WhatsApp us.\n— Team Tredific",
+    ),
+    Order.STATUS_DELIVERED: (
+        "Your Tredific order {id} was delivered",
+        "Your order {id} has been delivered. We hope you love it!\n\n"
+        "If anything isn't right, reply to this email within our return window.\n"
+        "— Team Tredific",
+    ),
+    Order.STATUS_CANCELLED: (
+        "Your Tredific order {id} was cancelled",
+        "Your order {id} has been cancelled. If you paid online, any refund is "
+        "processed to the original payment method.\n\n"
+        "Questions? Reply to this email.\n— Team Tredific",
+    ),
+}
+
+
+def send_status_email(order: Order):
+    """Email the customer when an order moves to shipped/delivered/cancelled."""
+    from apps.content.models import EmailLog
+
+    template = STATUS_EMAILS.get(order.status)
+    if not template or not order.email:
+        return False
+    tracking = ""
+    if order.status == Order.STATUS_SHIPPED and (order.tracking_number or order.tracking_url):
+        tracking = "\n\n"
+        if order.courier_name:
+            tracking += f"Courier: {order.courier_name}\n"
+        if order.tracking_number:
+            tracking += f"Tracking number: {order.tracking_number}\n"
+        if order.tracking_url:
+            tracking += f"Track it here: {order.tracking_url}\n"
+    subject, body = template
+    return send_logged_mail(
+        subject.format(id=order.display_id),
+        body.format(id=order.display_id, tracking=tracking),
+        order.email,
+        kind=EmailLog.KIND_ORDER_STATUS,
+    )
+
+
+def apply_status(order: Order, new_status: str, notify=True):
+    """Change status, stamp shipped/delivered time and email the customer."""
+    from django.utils import timezone
+    if order.status == new_status:
+        return False
+    order.status = new_status
+    now = timezone.now()
+    if new_status == Order.STATUS_SHIPPED and not order.shipped_at:
+        order.shipped_at = now
+    if new_status == Order.STATUS_DELIVERED and not order.delivered_at:
+        order.delivered_at = now
+    order.save()
+    if notify:
+        send_status_email(order)
+    return True

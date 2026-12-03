@@ -7,8 +7,10 @@ class ProductFilter(django_filters.FilterSet):
     category = django_filters.CharFilter(field_name="category__slug")
     color = django_filters.CharFilter(method="filter_color")
     size = django_filters.CharFilter(method="filter_size")
-    min_price = django_filters.NumberFilter(field_name="price", lookup_expr="gte")
-    max_price = django_filters.NumberFilter(field_name="price", lookup_expr="lte")
+    # Filter on the price the customer actually pays (sale price if set).
+    # `eff_price` is annotated by ProductViewSet.get_queryset().
+    min_price = django_filters.NumberFilter(field_name="eff_price", lookup_expr="gte")
+    max_price = django_filters.NumberFilter(field_name="eff_price", lookup_expr="lte")
     fabric = django_filters.CharFilter(field_name="fabric", lookup_expr="iexact")
     occasion = django_filters.CharFilter(field_name="occasion", lookup_expr="iexact")
     featured = django_filters.BooleanFilter(field_name="is_featured")

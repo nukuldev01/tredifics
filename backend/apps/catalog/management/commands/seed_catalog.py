@@ -529,8 +529,6 @@ SAMPLE_FAQS = [
      "India: 4–7 business days standard, 1–3 days express. International (US/UK/CA): 7–14 days standard, 3–6 days express."),
     ("Can I return or exchange this?",
      "Yes — we offer 30-day returns and free size exchanges on unworn items in original packaging. See the Return Policy in the footer."),
-    ("Is COD available?",
-     "Cash on Delivery is available across India for orders up to ₹10,000. International orders are prepaid only."),
     ("How do I choose the right size?",
      "Use the size chart modal on each product page — measurements are listed in inches for bust, waist, and hip across XS to 7XL."),
 ]

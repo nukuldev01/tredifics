@@ -140,3 +140,24 @@ class AddressTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         results = res.data.get("results", res.data)
         self.assertEqual(len(results), 0)
+
+
+from django.test import override_settings as _ovr3
+
+
+@_ovr3(STATICFILES_STORAGE="django.contrib.staticfiles.storage.StaticFilesStorage")
+class OTPAdminHidesCodesTests(APITestCase):
+    def test_code_not_shown(self):
+        from datetime import timedelta
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from apps.users.models import EmailOTP
+        admin = get_user_model().objects.create_superuser(
+            username="boss3", email="boss3@example.com", password="pw-12345-x")
+        otp = EmailOTP.objects.create(email="a@example.com", code="987654",
+                                      expires_at=timezone.now() + timedelta(minutes=5))
+        self.client.force_login(admin)
+        for url in ("/admin/users/emailotp/", f"/admin/users/emailotp/{otp.pk}/change/"):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            self.assertNotContains(res, "987654")

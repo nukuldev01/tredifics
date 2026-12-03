@@ -129,3 +129,51 @@ class CheckoutAPITests(APITestCase):
             "&email=intruder@example.com"
         )
         self.assertEqual(wrong.status_code, 404)
+
+
+from django.test import override_settings as _ovr2
+
+
+@_ovr2(STATICFILES_STORAGE="django.contrib.staticfiles.storage.StaticFilesStorage")
+class OrderStatusEmailTests(APITestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from apps.orders.models import Order
+        self.Order = Order
+        self.admin = get_user_model().objects.create_superuser(
+            username="boss2", email="boss2@example.com", password="pw-12345-x")
+        self.order = Order.objects.create(
+            email="buyer@example.com", shipping_address={"full_name": "B", "city": "Jaipur"},
+            grand_total=Decimal("1200"), status="confirmed", payment_status="paid")
+
+    def test_admin_marking_shipped_emails_tracking(self):
+        from django.core import mail
+        from apps.content.models import EmailLog
+        self.client.force_login(self.admin)
+        o = self.order
+        o.courier_name, o.tracking_number = "Delhivery", "DL123"
+        o.save()
+        self.client.post("/admin/orders/order/", {
+            "action": "mark_shipped", "_selected_action": [o.pk]})
+        o.refresh_from_db()
+        self.assertEqual(o.status, "shipped")
+        self.assertIsNotNone(o.shipped_at)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("DL123", mail.outbox[0].body)
+        self.assertEqual(EmailLog.objects.get().kind, EmailLog.KIND_ORDER_STATUS)
+
+    def test_same_status_sends_nothing(self):
+        from django.core import mail
+        from apps.orders.services import apply_status
+        self.assertFalse(apply_status(self.order, "confirmed"))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_order_csv_export(self):
+        self.client.force_login(self.admin)
+        res = self.client.post("/admin/orders/order/", {
+            "action": "export_csv", "_selected_action": [self.order.pk]})
+        self.assertIn("buyer@example.com", res.content.decode("utf-8-sig"))
+
+    def test_customer_sees_tracking(self):
+        from apps.orders.serializers import OrderSerializer
+        self.assertIn("tracking_number", OrderSerializer(self.order).data)

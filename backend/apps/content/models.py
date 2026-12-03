@@ -246,9 +246,11 @@ class EmailLog(models.Model):
     KIND_ORDER = "order_confirmation"
     KIND_OTP = "login_otp"
     KIND_CONTACT = "contact_alert"
+    KIND_ORDER_STATUS = "order_status"
     KIND_OTHER = "other"
     KIND_CHOICES = [
         (KIND_ORDER, "Order confirmation"),
+        (KIND_ORDER_STATUS, "Order shipped / delivered / cancelled"),
         (KIND_OTP, "Login OTP"),
         (KIND_CONTACT, "Support message alert"),
         (KIND_OTHER, "Other"),

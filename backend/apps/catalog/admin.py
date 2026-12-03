@@ -1,15 +1,36 @@
-from django.contrib import admin
+import csv
+
+from django import forms
+from django.contrib import admin, messages
+from django.db import transaction
+from django.http import HttpResponse
+from django.utils.html import format_html
 
 from .models import (
+    SIZE_CHOICES,
     Category, Color, Product, ProductFAQ, ProductImage, ProductShowcase,
     ProductVariant, Review, ReviewMedia, Wishlist, ProductAttribute
 )
 
 
+def _thumb(url, h=60):
+    if not url:
+        return "—"
+    return format_html(
+        '<img src="{}" style="height:{}px;max-width:{}px;object-fit:cover;border-radius:4px;" />',
+        url, h, int(h * 0.8),
+    )
+
+
 class ProductImageInline(admin.TabularInline):
     model = ProductImage
     extra = 1
-    fields = ("image", "image_url", "alt", "sort_order", "is_primary")
+    fields = ("preview", "image", "image_url", "alt", "sort_order", "is_primary")
+    readonly_fields = ("preview",)
+
+    def preview(self, obj):
+        return _thumb(obj.src() if obj and obj.pk else "")
+    preview.short_description = "Preview"
 
 
 class ProductVariantInline(admin.TabularInline):
@@ -68,7 +89,7 @@ class CategoryAdmin(admin.ModelAdmin):
                 "products are hidden automatically."
             ),
         }),
-        ("Image", {"fields": ("image", "image_preview", "image_alt")}),
+        ("Image", {"fields": ("image", "image_preview", "image_alt", "size_chart")}),
         ("Description", {"fields": ("short_description", "long_description")}),
         ("SEO", {
             "fields": ("meta_title", "meta_description"),
@@ -115,30 +136,89 @@ class ColorAdmin(admin.ModelAdmin):
     search_fields = ("name",)
 
 
+class ProductAdminForm(forms.ModelForm):
+    """Adds a quick 'generate variants' tool on top of the normal fields."""
+    gen_sizes = forms.MultipleChoiceField(
+        label="Sizes", choices=SIZE_CHOICES, required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+    gen_colors = forms.ModelMultipleChoiceField(
+        label="Colours", queryset=Color.objects.all(), required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Missing a colour? Add it first under Catalog → Colors.",
+    )
+    gen_stock = forms.IntegerField(
+        label="Stock for each new variant", min_value=0, initial=0, required=False,
+    )
+
+    class Meta:
+        model = Product
+        fields = "__all__"
+
+    def clean(self):
+        data = super().clean()
+        sizes, colors = data.get("gen_sizes"), data.get("gen_colors")
+        if bool(sizes) != bool(colors and colors.exists()):
+            raise forms.ValidationError(
+                "To generate variants, tick at least one size AND one colour "
+                "(or leave both empty)."
+            )
+        sale, price = data.get("sale_price"), data.get("price")
+        if sale is not None and price is not None and sale >= price:
+            self.add_error("sale_price", "Sale price must be lower than the price (MRP).")
+        return data
+
+
+def _published_flag(modeladmin, request, qs, status, label):
+    n = qs.update(status=status)
+    modeladmin.message_user(request, f"{n} product(s) {label}.")
+
+
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
+    form = ProductAdminForm
     list_display = (
-        "name", "sku", "category", "price", "sale_price",
-        "status", "is_featured", "in_stock", "cod_available", "updated_at",
+        "thumb", "name", "sku", "category", "price", "sale_price", "stock_total",
+        "status", "is_featured", "in_stock", "updated_at",
     )
-    list_filter = ("status", "is_featured", "category", "in_stock", "cod_available")
+    list_display_links = ("thumb", "name")
+    list_filter = ("status", "is_featured", "category", "in_stock")
     search_fields = ("name", "sku", "description")
     prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("sku", "created_at", "updated_at")
+    readonly_fields = ("sku", "created_at", "updated_at", "stock_summary")
+    list_per_page = 50
     inlines = [
         ProductImageInline, ProductVariantInline,
         ProductAttributeInline, ProductFAQInline, ProductShowcaseInline,
     ]
+    actions = [
+        "make_published", "make_draft", "make_featured", "make_unfeatured",
+        "duplicate_products", "export_csv",
+    ]
     fieldsets = (
         ("Basics", {
-            "fields": ("name", "slug", "sku", "category", "status",
-                       "is_featured", "cod_available"),
+            "fields": ("name", "slug", "sku", "category", "status", "is_featured"),
         }),
         ("Description", {"fields": ("short_description", "description")}),
-        ("Pricing", {"fields": ("price", "sale_price", "currency")}),
+        ("Pricing", {
+            "fields": ("price", "sale_price", "currency"),
+            "description": "Price = MRP. Sale price = selling price (optional, must be lower). "
+                           "The discount % is calculated automatically.",
+        }),
         ("Attributes", {
-            "fields": ("fabric", "occasion", "care_instructions",
-                       "country_of_origin", "in_stock"),
+            "fields": ("fabric", "occasion", "care_instructions", "country_of_origin"),
+        }),
+        ("Stock", {
+            "fields": ("stock_summary", "in_stock"),
+            "description": "\"In stock\" updates itself from the variant stock below. "
+                           "Tick it by hand only for products without variants.",
+        }),
+        ("Quick-add variants (optional)", {
+            "fields": ("gen_sizes", "gen_colors", "gen_stock"),
+            "classes": ("collapse",),
+            "description": "Tick sizes and colours, then Save: one variant is created "
+                           "for every size × colour that doesn't exist yet. Existing "
+                           "variants are never changed. Edit stock per row below afterwards.",
         }),
         ("SEO", {
             "fields": ("meta_title", "meta_description"),
@@ -149,6 +229,146 @@ class ProductAdmin(admin.ModelAdmin):
             "classes": ("collapse",),
         }),
     )
+
+    def get_queryset(self, request):
+        from django.db.models import Sum
+        return (
+            super().get_queryset(request)
+            .select_related("category")
+            .prefetch_related("images")
+            .annotate(_stock=Sum("variants__stock"))
+        )
+
+    # ---- list columns ------------------------------------------------
+    def thumb(self, obj):
+        imgs = list(obj.images.all())
+        primary = next((i for i in imgs if i.is_primary), imgs[0] if imgs else None)
+        return _thumb(primary.src() if primary else "", 48)
+    thumb.short_description = "Image"
+
+    def stock_total(self, obj):
+        return obj._stock if obj._stock is not None else "—"
+    stock_total.short_description = "Stock"
+    stock_total.admin_order_field = "_stock"
+
+    def stock_summary(self, obj):
+        if not obj or not obj.pk:
+            return "Save the product first."
+        variants = obj.variants.select_related("color")
+        total = sum(v.stock for v in variants)
+        out = sum(1 for v in variants if v.stock == 0)
+        return f"{len(variants)} variants · {total} units in stock · {out} sold out"
+    stock_summary.short_description = "Stock summary"
+
+    # ---- variant generator ------------------------------------------
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        sizes = form.cleaned_data.get("gen_sizes") or []
+        colors = form.cleaned_data.get("gen_colors") or []
+        stock = form.cleaned_data.get("gen_stock") or 0
+        product = form.instance
+        created = 0
+        for color in colors:
+            for size in sizes:
+                _, made = ProductVariant.objects.get_or_create(
+                    product=product, size=size, color=color,
+                    defaults={"stock": stock},
+                )
+                created += int(made)
+        if sizes and colors:
+            self.message_user(
+                request,
+                f"{created} new variant(s) created"
+                + ("" if created else " — all those size/colour combinations already existed") + ".",
+                messages.SUCCESS if created else messages.WARNING,
+            )
+
+    # ---- bulk actions -------------------------------------------------
+    @admin.action(description="Publish selected products")
+    def make_published(self, request, qs):
+        _published_flag(self, request, qs, Product.STATUS_PUBLISHED, "published")
+
+    @admin.action(description="Move selected products to Draft (hide from site)")
+    def make_draft(self, request, qs):
+        _published_flag(self, request, qs, Product.STATUS_DRAFT, "moved to draft")
+
+    @admin.action(description="Mark selected as Featured (Bestsellers)")
+    def make_featured(self, request, qs):
+        self.message_user(request, f"{qs.update(is_featured=True)} product(s) featured.")
+
+    @admin.action(description="Remove Featured from selected")
+    def make_unfeatured(self, request, qs):
+        self.message_user(request, f"{qs.update(is_featured=False)} product(s) un-featured.")
+
+    @admin.action(description="Duplicate selected products (as Draft)")
+    def duplicate_products(self, request, qs):
+        made = []
+        for original in qs:
+            with transaction.atomic():
+                made.append(_duplicate_product(original))
+        self.message_user(
+            request,
+            f"Created {len(made)} draft cop{'y' if len(made) == 1 else 'ies'}: "
+            + ", ".join(p.name for p in made)
+            + ". Edit them and set Status = Published when ready.",
+        )
+
+    @admin.action(description="Export selected products to CSV (Excel)")
+    def export_csv(self, request, qs):
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="tredific-products.csv"'
+        response.write("\ufeff")  # so Excel opens UTF-8 (₹, names) correctly
+        w = csv.writer(response)
+        w.writerow(["Product", "SKU", "Category", "Status", "Price", "Sale price",
+                    "Variant SKU", "Size", "Colour", "Stock"])
+        for p in qs.select_related("category").prefetch_related("variants__color"):
+            variants = list(p.variants.all()) or [None]
+            for v in variants:
+                w.writerow([
+                    p.name, p.sku, p.category.name, p.status, p.price, p.sale_price or "",
+                    v.sku if v else "", v.size if v else "",
+                    v.color.name if v else "", v.stock if v else "",
+                ])
+        return response
+
+
+def _duplicate_product(original):
+    """Copy a product with its images, variants, attributes, FAQs and
+    showcase rows. The copy is a Draft with a new slug and new SKUs."""
+    from django.utils.text import slugify
+    images = list(original.images.all())
+    variants = list(original.variants.all())
+    attrs = list(original.attributes.all())
+    faqs = list(original.faqs.all())
+    showcase = list(original.showcase.all())
+
+    copy = Product.objects.get(pk=original.pk)
+    copy.pk = None
+    copy.id = None
+    copy.name = f"{original.name} (copy)"
+    base = slugify(copy.name)[:200]
+    slug, n = base, 2
+    while Product.objects.filter(slug=slug).exists():
+        slug, n = f"{base}-{n}", n + 1
+    copy.slug = slug
+    copy.sku = ""  # regenerated on save
+    copy.status = Product.STATUS_DRAFT
+    copy.is_featured = False
+    copy.save()
+
+    for rows in (images, attrs, faqs, showcase):
+        for r in rows:
+            r.pk = None
+            r.id = None
+            r.product = copy
+            r.save()
+    for v in variants:
+        v.pk = None
+        v.id = None
+        v.product = copy
+        v.sku = ""  # regenerated from the new product SKU
+        v.save()
+    return copy
 
 
 class ReviewMediaInline(admin.TabularInline):

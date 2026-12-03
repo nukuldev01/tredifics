@@ -9,6 +9,16 @@ type Tab = "orders" | "addresses" | "profile";
 
 export default function AccountPage() {
   const { user, access, signOut, setSession } = useAuth();
+
+  // After signing in, go back to the page that sent the visitor here
+  // (e.g. the wishlist or a product), but only to a path on this site.
+  useEffect(() => {
+    if (!user || typeof window === "undefined") return;
+    const next = new URLSearchParams(window.location.search).get("next");
+    if (next && next.startsWith("/") && !next.startsWith("//") && next !== "/account") {
+      window.location.replace(next);
+    }
+  }, [user]);
   const [tab, setTab] = useState<Tab>("orders");
   const [mode, setMode] = useState<"login" | "signup" | "otp">("login");
 
@@ -253,6 +263,23 @@ function Orders() {
               <span className="capitalize">{o.status}</span> ·{" "}
               <span className="capitalize">{o.payment_status}</span>
             </p>
+            {(o.tracking_number || o.tracking_url) && (
+              <p className="text-xs mt-1">
+                {o.courier_name ? `${o.courier_name} · ` : ""}
+                {o.tracking_url ? (
+                  <a
+                    href={o.tracking_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    Track {o.tracking_number || "shipment"}
+                  </a>
+                ) : (
+                  <>Tracking: {o.tracking_number}</>
+                )}
+              </p>
+            )}
           </div>
           <p className="font-medium">{money(o.grand_total, o.currency)}</p>
         </li>

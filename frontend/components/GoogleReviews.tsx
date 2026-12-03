@@ -15,46 +15,24 @@ import { BRAND } from "@/lib/brand";
  * want to make it admin-managed; for now it's a typed constant.
  */
 
-const REVIEWS = [
-  {
-    name: "Priya M.",
-    rating: 5,
-    location: "Mumbai",
-    body: "Beautiful kurta set, true to size and the fabric feels premium. Wore it to a family wedding and got endless compliments.",
-  },
-  {
-    name: "Anjali S.",
-    rating: 5,
-    location: "New York",
-    body: "Shipping to NYC was faster than I expected — under 8 days. Packaging was lovely and the saree is even prettier in person.",
-  },
-  {
-    name: "Fatima A.",
-    rating: 5,
-    location: "Toronto",
-    body: "Finally a brand that does plus-size ethnic wear properly. The 4XL fit me like it was tailored. Will order again.",
-  },
-  {
-    name: "Sneha R.",
-    rating: 5,
-    location: "London",
-    body: "Customer support over WhatsApp was a delight — quick replies and the exchange was painless when I needed a different size.",
-  },
-  {
-    name: "Aman K.",
-    rating: 4,
-    location: "Bengaluru",
-    body: "Very good quality and a great price for the fabric. Would love more colour options on the same cuts.",
-  },
-  {
-    name: "Diya G.",
-    rating: 5,
-    location: "Delhi",
-    body: "Fell in love with the embroidery. Sat down to write this review with my morning chai — the dress is that good.",
-  },
-];
+type Review = { id: number; name: string; rating: number; location?: string; body: string };
+
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export default function GoogleReviews() {
+  // Reviews are managed in admin: Content -> Testimonials (active ones only).
+  // Only add real customer reviews there.
+  const [reviews, setReviews] = useState<Review[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(`${API}/api/content/testimonials/`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => alive && setReviews(Array.isArray(d) ? d : d?.results || []))
+      .catch(() => alive && setReviews([]));
+    return () => {
+      alive = false;
+    };
+  }, []);
   const trackRef = useRef<HTMLDivElement>(null);
   const [canScroll, setCanScroll] = useState({ left: false, right: true });
 
@@ -73,13 +51,16 @@ export default function GoogleReviews() {
     if (!el) return;
     el.addEventListener("scroll", updateScroll, { passive: true });
     return () => el.removeEventListener("scroll", updateScroll);
-  }, []);
+  }, [reviews]);
 
   const scrollBy = (dir: 1 | -1) => {
     const el = trackRef.current;
     if (!el) return;
     el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
   };
+
+  if (!reviews || reviews.length === 0) return null;
+  const avg = reviews.reduce((a, r) => a + (r.rating || 0), 0) / reviews.length;
 
   return (
     <section className="border-t border-neutral-200 py-16 md:py-20 bg-white">
@@ -90,7 +71,7 @@ export default function GoogleReviews() {
               Reviews
             </p>
             <h2 className="font-serif text-3xl md:text-4xl mt-2">
-              Loved on Google
+              What our customers say
             </h2>
             <div className="mt-2 flex items-center gap-2 text-sm">
               <div className="flex">
@@ -103,7 +84,7 @@ export default function GoogleReviews() {
                 ))}
               </div>
               <span className="text-neutral-600">
-                4.9 · Verified Google reviews
+                {avg.toFixed(1)} average · {reviews.length} review{reviews.length === 1 ? "" : "s"}
               </span>
             </div>
           </div>
@@ -142,7 +123,7 @@ export default function GoogleReviews() {
           className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-4 -mx-4 px-4 md:mx-0 md:px-0 scrollbar-hide"
           style={{ scrollbarWidth: "none" }}
         >
-          {REVIEWS.map((r, i) => (
+          {reviews.map((r, i) => (
             <article
               key={i}
               className="snap-start flex-shrink-0 w-[80%] sm:w-[45%] md:w-[31%] border border-neutral-200 p-6 bg-cream/60"

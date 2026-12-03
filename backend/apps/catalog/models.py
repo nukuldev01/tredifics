@@ -20,6 +20,11 @@ class Category(models.Model):
     )
     image = models.ImageField(upload_to="categories/", blank=True, null=True)
     image_alt = models.CharField(max_length=200, blank=True)
+    size_chart = models.ImageField(
+        upload_to="size-charts/", blank=True, null=True,
+        help_text="Size chart shown on every product in this category. "
+                  "Leave empty to use the default size chart.",
+    )
     short_description = models.CharField(max_length=200, blank=True)
     long_description = models.TextField(blank=True)
     sort_order = models.PositiveIntegerField(default=0)
@@ -108,9 +113,11 @@ class Product(models.Model):
         if not self.slug:
             self.slug = slugify(self.name)[:220]
         if not self.sku:
-            self.sku = "TMP"
+            # Unique placeholder (the real SKU needs the primary key).
+            import uuid
+            self.sku = f"TMP-{uuid.uuid4().hex[:12]}"
         super().save(*args, **kwargs)
-        if self.sku == "TMP":
+        if self.sku.startswith("TMP-") or self.sku == "TMP":
             self.sku = f"TRD-{self.category.slug.upper()[:4]}-{self.pk:05d}"
             super().save(update_fields=["sku"])
 
@@ -139,10 +146,36 @@ class ProductImage(models.Model):
     class Meta:
         ordering = ["sort_order", "id"]
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if not self.image and not self.image_url:
+            raise ValidationError("Upload an image file or paste an image URL.")
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.is_primary:
+            # Only one primary image per product.
+            ProductImage.objects.filter(product_id=self.product_id, is_primary=True) \
+                .exclude(pk=self.pk).update(is_primary=False)
+
     def src(self):
         if self.image:
             return self.image.url
         return self.image_url
+
+
+def sync_in_stock(product_ids):
+    """Set Product.in_stock from its variants' stock (only for products that
+    have variants). Called after any stock change."""
+    from django.db.models import Exists, OuterRef
+    ids = [i for i in set(product_ids) if i]
+    if not ids:
+        return
+    has_variants = ProductVariant.objects.filter(product=OuterRef("pk"))
+    has_stock = ProductVariant.objects.filter(product=OuterRef("pk"), stock__gt=0)
+    base = Product.objects.filter(pk__in=ids).filter(Exists(has_variants))
+    base.filter(Exists(has_stock), in_stock=False).update(in_stock=True)
+    base.exclude(Exists(has_stock)).filter(in_stock=True).update(in_stock=False)
 
 
 class ProductVariant(models.Model):
@@ -168,6 +201,13 @@ class ProductVariant(models.Model):
             super().save(update_fields=["sku"])
         else:
             super().save(*args, **kwargs)
+        sync_in_stock([self.product_id])
+
+    def delete(self, *args, **kwargs):
+        product_id = self.product_id
+        result = super().delete(*args, **kwargs)
+        sync_in_stock([product_id])
+        return result
 
     @property
     def effective_price(self):

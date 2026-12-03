@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ProductListItem } from "@/lib/types";
 import Price from "@/components/Price";
+import WishlistButton from "@/components/WishlistButton";
 
 const SIZE_ORDER = [
   "XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "6XL", "7XL", "FREE",
@@ -38,6 +39,9 @@ export default function ProductCard({ product }: { product: ProductListItem }) {
               {product.discount_percent}% OFF
             </span>
           )}
+          <span className="absolute top-2.5 right-2.5 z-10 bg-white/90 rounded-full p-1.5 shadow-sm">
+            <WishlistButton productId={product.id} slug={product.slug} size={16} />
+          </span>
           {!product.in_stock && (
             <span className="absolute bottom-3 left-3 bg-white/95 text-ink text-[11px] font-medium px-2 py-1">
               Sold out

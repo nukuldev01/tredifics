@@ -23,7 +23,7 @@ export default function CountryDetector() {
           }
         })
         .catch((error) => {
-          console.error("Failed to detect country from IP:", error);
+          console.warn("Country auto-detect unavailable, using default:", error?.message || error);
         });
     }
   }, [setCountry]);

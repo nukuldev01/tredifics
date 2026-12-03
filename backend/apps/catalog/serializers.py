@@ -166,17 +166,21 @@ class ProductListSerializer(serializers.ModelSerializer):
         )
 
     def get_average_rating(self, obj):
-        ratings = list(obj.reviews.filter(is_approved=True).values_list("rating", flat=True))
-        if not ratings:
-            return 0
-        return round(sum(ratings) / len(ratings), 1)
+        avg = getattr(obj, "avg_rating", None)
+        if avg is None and not hasattr(obj, "avg_rating"):
+            ratings = list(obj.reviews.filter(is_approved=True).values_list("rating", flat=True))
+            avg = sum(ratings) / len(ratings) if ratings else None
+        return round(float(avg), 1) if avg else 0
 
     def get_review_count(self, obj):
-        return obj.reviews.filter(is_approved=True).count()
+        count = getattr(obj, "approved_review_count", None)
+        if count is None:
+            count = obj.reviews.filter(is_approved=True).count()
+        return count
 
     def get_colors(self, obj):
         request = self.context.get("request")
-        variants = obj.variants.select_related("color").all()
+        variants = obj.variants.all()  # uses the prefetched variants__color
         colors = {}
         for v in variants:
             if v.color.name not in colors:
@@ -190,23 +194,39 @@ class ProductListSerializer(serializers.ModelSerializer):
         return list(colors.values())
 
     def get_sizes(self, obj):
-        return sorted(set(obj.variants.values_list("size", flat=True)))
+        return sorted({v.size for v in obj.variants.all()})
 
 
 class ProductDetailSerializer(ProductListSerializer):
     variants = ProductVariantSerializer(many=True, read_only=True)
+    size_chart_url = serializers.SerializerMethodField()
     reviews = serializers.SerializerMethodField()
-    faqs = ProductFAQSerializer(many=True, read_only=True)
-    showcase = ProductShowcaseSerializer(many=True, read_only=True)
+    faqs = serializers.SerializerMethodField()
+    showcase = serializers.SerializerMethodField()
     attributes = ProductAttributeSerializer(many=True, read_only=True)
 
     class Meta(ProductListSerializer.Meta):
         fields = ProductListSerializer.Meta.fields + (
             "description", "fabric", "occasion", "care_instructions",
             "country_of_origin", "variants", "reviews",
-            "faqs", "showcase", "attributes",
+            "faqs", "showcase", "attributes", "size_chart_url",
             "meta_title", "meta_description",
         )
+
+    # Only active rows; filtered in Python so the prefetch is reused.
+    def get_faqs(self, obj):
+        rows = [f for f in obj.faqs.all() if f.is_active]
+        return ProductFAQSerializer(rows, many=True, context=self.context).data
+
+    def get_showcase(self, obj):
+        rows = [s for s in obj.showcase.all() if s.is_active]
+        return ProductShowcaseSerializer(rows, many=True, context=self.context).data
+
+    def get_size_chart_url(self, obj):
+        chart = getattr(obj.category, "size_chart", None)
+        if chart:
+            return _absolutize(chart.url, self.context.get("request"))
+        return ""
 
     def get_reviews(self, obj):
         approved = obj.reviews.filter(is_approved=True).prefetch_related("media")

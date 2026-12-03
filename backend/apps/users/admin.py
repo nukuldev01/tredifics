@@ -23,5 +23,15 @@ class AddressAdmin(admin.ModelAdmin):
 
 @admin.register(EmailOTP)
 class EmailOTPAdmin(admin.ModelAdmin):
-    list_display = ("email", "code", "consumed", "expires_at", "created_at")
-    readonly_fields = ("email", "code", "consumed", "expires_at", "created_at")
+    # Login codes are secrets: staff can see that a code was sent/used,
+    # never the code itself.
+    list_display = ("email", "consumed", "expires_at", "created_at")
+    fields = ("email", "consumed", "expires_at", "created_at")
+    readonly_fields = fields
+    search_fields = ("email",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

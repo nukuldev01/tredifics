@@ -69,6 +69,13 @@ class Order(models.Model):
     razorpay_order_id = models.CharField(max_length=64, blank=True)
     razorpay_payment_id = models.CharField(max_length=64, blank=True)
 
+    # Shipping / tracking (filled in admin when the order is shipped)
+    courier_name = models.CharField(max_length=60, blank=True, help_text="e.g. Delhivery, Blue Dart, DHL")
+    tracking_number = models.CharField(max_length=80, blank=True)
+    tracking_url = models.URLField(blank=True, help_text="Full tracking link, if the courier gives one.")
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

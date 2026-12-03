@@ -2,10 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  Star, Truck, Shield, RotateCcw, Ruler, Plus, Minus, Banknote, RefreshCcw, Timer,
-  Heart, Pencil, ShieldCheck, MessageCircleHeart, Leaf, CheckCircle2, ThumbsUp, ThumbsDown, X
-} from "lucide-react";
+import { Star, Truck, Shield, RotateCcw, Ruler, Plus, Minus, RefreshCcw, Timer, Heart, Pencil, ShieldCheck, MessageCircleHeart, Leaf, CheckCircle2, ThumbsUp, ThumbsDown, X } from "lucide-react";
 import type { Product, ProductVariant } from "@/lib/types";
 import { useCart } from "@/lib/cart";
 import Price from "@/components/Price";
@@ -195,7 +192,7 @@ export default function ProductView({ product }: { product: Product }) {
             )}
             <div className="absolute top-3 right-3 z-10">
               <span className="bg-white/95 rounded-full p-2 shadow-sm inline-block">
-                <WishlistButton productId={product.id} size={18} />
+                <WishlistButton productId={product.id} slug={product.slug} size={18} />
               </span>
             </div>
             {/* Zoom Portal */}
@@ -387,7 +384,7 @@ export default function ProductView({ product }: { product: Product }) {
               Buy now
             </button>
             <div className="border border-neutral-300 px-4 flex items-center">
-              <WishlistButton productId={product.id} size={18} showLabel />
+              <WishlistButton productId={product.id} slug={product.slug} size={18} showLabel />
             </div>
           </div>
 
@@ -396,7 +393,7 @@ export default function ProductView({ product }: { product: Product }) {
           {/* Sticky CTA bar — mobile only */}
           <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-neutral-200 px-3 py-2.5 z-30 flex items-center gap-2 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
             <div className="border border-neutral-300 px-3 flex items-center">
-              <WishlistButton productId={product.id} size={20} />
+              <WishlistButton productId={product.id} slug={product.slug} size={20} />
             </div>
             <button
               onClick={() => handleAdd()}
@@ -414,7 +411,7 @@ export default function ProductView({ product }: { product: Product }) {
             </button>
           </div>
 
-          {/* Delivery + COD */}
+          {/* Delivery */}
           <div className="mt-6 border border-neutral-200 p-4 text-sm space-y-2 bg-cream/40">
             <div className="flex items-center gap-2 text-neutral-700">
               <Truck size={16} />
@@ -425,12 +422,6 @@ export default function ProductView({ product }: { product: Product }) {
                 </span>
               </span>
             </div>
-            {product.cod_available !== false && (
-              <div className="flex items-center gap-2 text-neutral-700">
-                <Banknote size={16} />
-                <span>Cash on Delivery available across India</span>
-              </div>
-            )}
           </div>
 
           {/* Trust badges */}
@@ -439,7 +430,7 @@ export default function ProductView({ product }: { product: Product }) {
               {[
                 { Icon: RefreshCcw, h: "7 Day Easy Exchange" },
                 { Icon: Truck, h: "Free Shipping" },
-                { Icon: Banknote, h: "Cash on Delivery" },
+                { Icon: ShieldCheck, h: "Secure Payment" },
                 { Icon: Timer, h: "Express Shipping" },
               ].map(({ Icon, h }) => (
                 <div key={h} className="flex flex-col items-center gap-2">
@@ -727,7 +718,7 @@ export default function ProductView({ product }: { product: Product }) {
           <div className="relative bg-white max-w-2xl w-full p-6 max-h-[80vh] overflow-auto">
             <h3 className="font-serif text-xl mb-4">Size Chart</h3>
             <img
-              src="/size-chart.png"
+              src={product.size_chart_url || "/size-chart.png"}
               alt="Tredific Size Chart"
               className="w-full h-auto"
               onError={(e) => {

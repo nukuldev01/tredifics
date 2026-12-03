@@ -77,6 +77,7 @@ export type ProductListItem = {
   is_featured: boolean;
   in_stock: boolean;
   cod_available?: boolean;
+  size_chart_url?: string;
   images: ProductImage[];
   colors: { name: string; hex_code: string; src: string | null }[];
   sizes: string[];

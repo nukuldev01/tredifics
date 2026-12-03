@@ -57,6 +57,8 @@ class OrderSerializer(serializers.ModelSerializer):
             "shipping_country", "shipping_method",
             "status", "payment_status",
             "razorpay_order_id", "razorpay_payment_id",
+            "courier_name", "tracking_number", "tracking_url",
+            "shipped_at", "delivered_at",
             "items", "notes", "created_at", "updated_at",
         )
         read_only_fields = fields

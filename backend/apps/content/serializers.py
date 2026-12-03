@@ -112,8 +112,13 @@ class ReelSerializer(serializers.ModelSerializer):
         # Instagram Reels or Posts
         if "instagram.com" in url_lower:
             import re
-            # Extract shortcode from /reel/CODE, /reels/CODE, /p/CODE, or /share/reel/CODE
-            m = re.search(r"instagram\.com/(?:reel|reels|p|share/reel)/([A-Za-z0-9_-]+)", url)
+            # Extract shortcode from /reel/CODE, /reels/CODE, /p/CODE, /share/reel/CODE
+            # and the newer share links that include the username:
+            # instagram.com/<username>/reel/CODE/
+            m = re.search(
+                r"instagram\.com/(?:[A-Za-z0-9_.]+/)?(?:reel|reels|p|share/reel)/([A-Za-z0-9_-]+)",
+                url,
+            )
             if m:
                 code = m.group(1)
                 return f"https://www.instagram.com/reel/{code}/embed/"
