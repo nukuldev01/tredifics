@@ -194,12 +194,15 @@ def _published_flag(modeladmin, request, qs, status, label):
 class ProductAdmin(admin.ModelAdmin):
     form = ProductAdminForm
     list_display = (
-        "thumb", "name", "sku", "category", "price_col", "sizes_col",
-        "colors_col", "stock_badge", "stock_total", "status_badge", "row_actions",
+        "thumb", "name", "sku", "category", "sale_price", "price", "sizes_col",
+        "colors_col", "stock_badge", "stock_total", "status", "is_featured",
+        "row_actions",
     )
     list_display_links = ("thumb", "name")
-    # Category is changeable straight from the list (Save button at the bottom).
-    list_editable = ("category",)
+    # Quick edits straight from the list (one Save button at the bottom saves
+    # every changed row). Sizes / colours / stock live in the variants on the
+    # product page.
+    list_editable = ("category", "sale_price", "price", "status", "is_featured")
     list_filter = ("status", "is_featured", "category", "in_stock")
     search_fields = ("name", "sku", "description")
     prepopulated_fields = {"slug": ("name",)}
@@ -265,22 +268,18 @@ class ProductAdmin(admin.ModelAdmin):
         return _thumb(primary.src() if primary else "", 72)
     thumb.short_description = "Image"
 
-    @admin.display(description="Price / MRP", ordering="price")
-    def price_col(self, obj):
-        if obj.sale_price:
-            return format_html(
-                '<strong style="font-size:14px">₹{}</strong><br>'
-                '<span style="color:var(--body-quiet-color);font-size:11px">(MRP ₹{})</span>',
-                f"{obj.sale_price:,.0f}", f"{obj.price:,.0f}",
-            )
-        return format_html('<strong style="font-size:14px">₹{}</strong>', f"{obj.price:,.0f}")
-
     @admin.display(description="Sizes")
     def sizes_col(self, obj):
         sizes = sorted({v.size for v in obj.variants.all()},
                        key=lambda x: SIZE_ORDER.index(x) if x in SIZE_ORDER else 99)
         if not sizes:
-            return "—"
+            # No variants = customers can't pick a size, so it can't be bought.
+            url = reverse("admin:catalog_product_change", args=[obj.pk]) + "#variants-group"
+            return format_html(
+                '<a href="{}" style="color:#c5221f;font-weight:600;font-size:12px;'
+                'white-space:nowrap" title="No sizes yet: customers cannot buy this">'
+                '+ Add variants</a>', url,
+            )
         pill = ('<span style="display:inline-block;margin:1px;padding:1px 6px;'
                 'border-radius:4px;background:#e8f0fe;color:#1a3d7c;'
                 'font-size:11px;font-weight:600">{}</span>')
@@ -304,7 +303,7 @@ class ProductAdmin(admin.ModelAdmin):
             mark_safe("".join(dot.format(n=escape(n), h=escape(h)) for n, h in colors.items()))  # escaped above,
         )
 
-    @admin.display(description="Stock status", ordering="_stock")
+    @admin.display(description="Stock", ordering="_stock")
     def stock_badge(self, obj):
         total = obj._stock
         if total is None:  # product without variants: use the manual tick
@@ -322,35 +321,23 @@ class ProductAdmin(admin.ModelAdmin):
             '{}</span>', color, label,
         )
 
-    @admin.display(description="Stock qty", ordering="_stock")
+    @admin.display(description="Qty", ordering="_stock")
     def stock_total(self, obj):
         if obj._stock is None:
             return "—"
         return format_html(
-            '<strong style="font-size:15px">{}</strong><br>'
-            '<span style="color:var(--body-quiet-color);font-size:11px">(Total)</span>',
-            obj._stock,
-        )
-
-    @admin.display(description="Status", ordering="status")
-    def status_badge(self, obj):
-        live = obj.status == Product.STATUS_PUBLISHED
-        return format_html(
-            '<span style="font-size:11px;font-weight:600;color:{}">{}</span>{}',
-            "#1e8e3e" if live else "#80868b",
-            "Live" if live else "Draft",
-            mark_safe('<br><span style="font-size:11px">★ Featured</span>') if obj.is_featured else "",
+            '<strong style="font-size:15px">{}</strong>', obj._stock,
         )
 
     @admin.display(description="Actions")
     def row_actions(self, obj):
         edit = reverse("admin:catalog_product_change", args=[obj.pk])
         delete = reverse("admin:catalog_product_delete", args=[obj.pk])
-        btn = ('display:inline-block;padding:5px 10px;border-radius:4px;color:#fff;'
+        btn = ('display:inline-block;padding:4px 7px;border-radius:4px;color:#fff;'
                'font-size:12px;font-weight:600;text-decoration:none;margin:1px;white-space:nowrap')
         return format_html(
             '<a href="{}" style="{};background:#1a73e8">✎ Edit</a>'
-            '<a href="{}" style="{};background:#d93025">🗑 Delete</a>',
+            '<a href="{}" title="Delete" style="{};background:#d93025">🗑</a>',
             edit, btn, delete, btn,
         )
 
@@ -365,6 +352,18 @@ class ProductAdmin(admin.ModelAdmin):
                 field = self.fields.get("category")
                 if field is not None:
                     field.widget = forms.Select(choices=field.choices)
+                for name in ("price", "sale_price"):
+                    if name in self.fields:
+                        self.fields[name].widget.attrs.update(
+                            {"style": "width:74px;font-size:12px", "step": "1"})
+
+            def clean(self):
+                data = super().clean()
+                sale, price = data.get("sale_price"), data.get("price")
+                if sale is not None and price is not None and sale >= price:
+                    self.add_error(
+                        "sale_price", "Sale price must be lower than MRP.")
+                return data
 
         return Form
 

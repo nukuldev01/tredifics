@@ -78,9 +78,10 @@ class Product(models.Model):
     short_description = models.CharField(max_length=300, blank=True)
     description = models.TextField(blank=True)
 
-    price = models.DecimalField(max_digits=10, decimal_places=2)
+    price = models.DecimalField("MRP", max_digits=10, decimal_places=2)
     sale_price = models.DecimalField(
-        max_digits=10, decimal_places=2, null=True, blank=True
+        "Sale price", max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text="Selling price. Leave empty to sell at MRP.",
     )
     currency = models.CharField(max_length=3, default="INR")
 
@@ -94,7 +95,8 @@ class Product(models.Model):
         default=True, help_text="Cash on delivery available for this product."
     )
 
-    is_featured = models.BooleanField(default=False)
+    is_featured = models.BooleanField(
+        "Featured", default=False, help_text="Show in Bestsellers.")
     status = models.CharField(
         max_length=16, choices=STATUS_CHOICES, default=STATUS_PUBLISHED
     )

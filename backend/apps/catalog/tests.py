@@ -369,7 +369,9 @@ class ProductListPageTests(APITestCase):
         res = self.client.get("/admin/catalog/product/")
         self.assertEqual(res.status_code, 200)
         html = res.content.decode()
-        for text in ("₹1,221", "MRP ₹2,599", "In stock", "#800000", "Edit", "Delete", "(Total)"):
+        for text in ('name="form-0-sale_price"', 'value="1221.00"', 'value="2599.00"',
+                     'name="form-0-status"', 'name="form-0-is_featured"',
+                     "In stock", "#800000", "Edit", "Delete"):
             self.assertIn(text, html)
         # sizes in S, M, XL order
         self.assertLess(html.index(">S<"), html.index(">M<"))
@@ -397,11 +399,41 @@ class ProductListPageTests(APITestCase):
     def test_category_editable_in_list(self):
         res = self.client.get("/admin/catalog/product/")
         self.assertContains(res, 'name="form-0-category"')
-        res = self.client.post("/admin/catalog/product/", {
-            "form-TOTAL_FORMS": "1", "form-INITIAL_FORMS": "1",
-            "form-MIN_NUM_FORMS": "0", "form-MAX_NUM_FORMS": "1000",
-            "form-0-id": str(self.p.pk), "form-0-category": str(self.dress.pk),
-            "_save": "Save"})
+        res = self._list_save(category=self.dress.pk)
         self.assertEqual(res.status_code, 302)
         self.p.refresh_from_db()
         self.assertEqual(self.p.category, self.dress)
+
+    def _list_save(self, **override):
+        row = {"category": self.p.category_id, "sale_price": "1221", "price": "2599",
+               "status": "published", "is_featured": ""}
+        row.update(override)
+        data = {"form-TOTAL_FORMS": "1", "form-INITIAL_FORMS": "1",
+                "form-MIN_NUM_FORMS": "0", "form-MAX_NUM_FORMS": "1000",
+                "form-0-id": str(self.p.pk), "_save": "Save"}
+        for k, v in row.items():
+            if k == "is_featured" and not v:
+                continue  # unticked checkbox is simply not sent
+            data[f"form-0-{k}"] = str(v)
+        return self.client.post("/admin/catalog/product/", data)
+
+    def test_price_status_featured_editable_in_list(self):
+        res = self._list_save(sale_price="999", price="1999", status="draft", is_featured="on")
+        self.assertEqual(res.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.sale_price, self.p.price, self.p.status, self.p.is_featured),
+                         (Decimal("999"), Decimal("1999"), "draft", True))
+
+    def test_list_rejects_sale_price_above_mrp(self):
+        res = self._list_save(sale_price="3000", price="2599")
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Sale price must be lower than MRP")
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.sale_price, Decimal("1221"))
+
+    def test_product_without_variants_flagged(self):
+        Product.objects.create(name="No Sizes", slug="no-sizes", category=self.kurti,
+                               price=Decimal("999"))
+        res = self.client.get("/admin/catalog/product/")
+        self.assertContains(res, "+ Add variants")
+        self.assertContains(res, "#variants-group")
