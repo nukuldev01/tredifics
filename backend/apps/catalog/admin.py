@@ -2,9 +2,12 @@ import csv
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.helpers import ActionForm
+from django.urls import reverse
 from django.db import transaction
 from django.http import HttpResponse
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 
 from .models import (
     SIZE_CHOICES,
@@ -169,6 +172,19 @@ class ProductAdminForm(forms.ModelForm):
         return data
 
 
+SIZE_ORDER = [code for code, _ in SIZE_CHOICES]
+LOW_STOCK_LIMIT = 5  # total units at or below this show as "Low stock"
+
+
+class ProductActionForm(ActionForm):
+    """Adds a category picker next to the Action dropdown, used by
+    'Move selected products to category'."""
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.all(), required=False, label="Category",
+        empty_label="— pick category —",
+    )
+
+
 def _published_flag(modeladmin, request, qs, status, label):
     n = qs.update(status=status)
     modeladmin.message_user(request, f"{n} product(s) {label}.")
@@ -178,22 +194,25 @@ def _published_flag(modeladmin, request, qs, status, label):
 class ProductAdmin(admin.ModelAdmin):
     form = ProductAdminForm
     list_display = (
-        "thumb", "name", "sku", "category", "price", "sale_price", "stock_total",
-        "status", "is_featured", "in_stock", "updated_at",
+        "thumb", "name", "sku", "category", "price_col", "sizes_col",
+        "colors_col", "stock_badge", "stock_total", "status_badge", "row_actions",
     )
     list_display_links = ("thumb", "name")
+    # Category is changeable straight from the list (Save button at the bottom).
+    list_editable = ("category",)
     list_filter = ("status", "is_featured", "category", "in_stock")
     search_fields = ("name", "sku", "description")
     prepopulated_fields = {"slug": ("name",)}
     readonly_fields = ("sku", "created_at", "updated_at", "stock_summary")
-    list_per_page = 50
+    list_per_page = 20
+    action_form = ProductActionForm
     inlines = [
         ProductImageInline, ProductVariantInline,
         ProductAttributeInline, ProductFAQInline, ProductShowcaseInline,
     ]
     actions = [
-        "make_published", "make_draft", "make_featured", "make_unfeatured",
-        "duplicate_products", "export_csv",
+        "move_to_category", "make_published", "make_draft", "make_featured",
+        "make_unfeatured", "duplicate_products", "export_csv",
     ]
     fieldsets = (
         ("Basics", {
@@ -235,7 +254,7 @@ class ProductAdmin(admin.ModelAdmin):
         return (
             super().get_queryset(request)
             .select_related("category")
-            .prefetch_related("images")
+            .prefetch_related("images", "variants__color")
             .annotate(_stock=Sum("variants__stock"))
         )
 
@@ -243,13 +262,128 @@ class ProductAdmin(admin.ModelAdmin):
     def thumb(self, obj):
         imgs = list(obj.images.all())
         primary = next((i for i in imgs if i.is_primary), imgs[0] if imgs else None)
-        return _thumb(primary.src() if primary else "", 48)
+        return _thumb(primary.src() if primary else "", 72)
     thumb.short_description = "Image"
 
+    @admin.display(description="Price / MRP", ordering="price")
+    def price_col(self, obj):
+        if obj.sale_price:
+            return format_html(
+                '<strong style="font-size:14px">₹{}</strong><br>'
+                '<span style="color:var(--body-quiet-color);font-size:11px">(MRP ₹{})</span>',
+                f"{obj.sale_price:,.0f}", f"{obj.price:,.0f}",
+            )
+        return format_html('<strong style="font-size:14px">₹{}</strong>', f"{obj.price:,.0f}")
+
+    @admin.display(description="Sizes")
+    def sizes_col(self, obj):
+        sizes = sorted({v.size for v in obj.variants.all()},
+                       key=lambda x: SIZE_ORDER.index(x) if x in SIZE_ORDER else 99)
+        if not sizes:
+            return "—"
+        pill = ('<span style="display:inline-block;margin:1px;padding:1px 6px;'
+                'border-radius:4px;background:#e8f0fe;color:#1a3d7c;'
+                'font-size:11px;font-weight:600">{}</span>')
+        return format_html(
+            '<div style="max-width:150px">{}</div>',
+            mark_safe("".join(pill.format(s) for s in sizes))  # sizes are fixed codes,
+        )
+
+    @admin.display(description="Colours")
+    def colors_col(self, obj):
+        colors = {}
+        for v in obj.variants.all():
+            colors.setdefault(v.color.name, v.color.hex_code or "#ccc")
+        if not colors:
+            return "—"
+        from django.utils.html import escape
+        dot = ('<span title="{n}" style="display:inline-block;width:16px;height:16px;'
+               'margin:1px;border-radius:50%;background:{h};border:1px solid #ccc"></span>')
+        return format_html(
+            '<div style="max-width:110px">{}</div>',
+            mark_safe("".join(dot.format(n=escape(n), h=escape(h)) for n, h in colors.items()))  # escaped above,
+        )
+
+    @admin.display(description="Stock status", ordering="_stock")
+    def stock_badge(self, obj):
+        total = obj._stock
+        if total is None:  # product without variants: use the manual tick
+            ok, label = obj.in_stock, ("In stock" if obj.in_stock else "Out of stock")
+            color = "#1e8e3e" if ok else "#c5221f"
+        elif total == 0:
+            label, color = "Out of stock", "#c5221f"
+        elif total <= LOW_STOCK_LIMIT:
+            label, color = "Low stock", "#e37400"
+        else:
+            label, color = "In stock", "#1e8e3e"
+        return format_html(
+            '<span style="display:inline-block;padding:3px 10px;border-radius:12px;'
+            'background:{};color:#fff;font-size:11px;font-weight:600;white-space:nowrap">'
+            '{}</span>', color, label,
+        )
+
+    @admin.display(description="Stock qty", ordering="_stock")
     def stock_total(self, obj):
-        return obj._stock if obj._stock is not None else "—"
-    stock_total.short_description = "Stock"
-    stock_total.admin_order_field = "_stock"
+        if obj._stock is None:
+            return "—"
+        return format_html(
+            '<strong style="font-size:15px">{}</strong><br>'
+            '<span style="color:var(--body-quiet-color);font-size:11px">(Total)</span>',
+            obj._stock,
+        )
+
+    @admin.display(description="Status", ordering="status")
+    def status_badge(self, obj):
+        live = obj.status == Product.STATUS_PUBLISHED
+        return format_html(
+            '<span style="font-size:11px;font-weight:600;color:{}">{}</span>{}',
+            "#1e8e3e" if live else "#80868b",
+            "Live" if live else "Draft",
+            mark_safe('<br><span style="font-size:11px">★ Featured</span>') if obj.is_featured else "",
+        )
+
+    @admin.display(description="Actions")
+    def row_actions(self, obj):
+        edit = reverse("admin:catalog_product_change", args=[obj.pk])
+        delete = reverse("admin:catalog_product_delete", args=[obj.pk])
+        btn = ('display:inline-block;padding:5px 10px;border-radius:4px;color:#fff;'
+               'font-size:12px;font-weight:600;text-decoration:none;margin:1px;white-space:nowrap')
+        return format_html(
+            '<a href="{}" style="{};background:#1a73e8">✎ Edit</a>'
+            '<a href="{}" style="{};background:#d93025">🗑 Delete</a>',
+            edit, btn, delete, btn,
+        )
+
+    def get_changelist_form(self, request, **kwargs):
+        """Plain dropdown for the editable Category column (no add/edit/
+        delete icons next to it in every row)."""
+        base = super().get_changelist_form(request, **kwargs)
+
+        class Form(base):
+            def __init__(self, *args, **kw):
+                super().__init__(*args, **kw)
+                field = self.fields.get("category")
+                if field is not None:
+                    field.widget = forms.Select(choices=field.choices)
+
+        return Form
+
+    # ---- move to category --------------------------------------------
+    @admin.action(description="Move selected products to category (pick it in the box on the right)")
+    def move_to_category(self, request, qs):
+        cat_id = request.POST.get("category")
+        if not cat_id:
+            self.message_user(
+                request, "Pick a category in the 'Category' box next to Action, then press Go.",
+                messages.ERROR,
+            )
+            return
+        category = Category.objects.filter(pk=cat_id).first()
+        if not category:
+            self.message_user(request, "That category no longer exists.", messages.ERROR)
+            return
+        n = qs.update(category=category)
+        self.message_user(request, f"{n} product(s) moved to {category.name}.", messages.SUCCESS)
 
     def stock_summary(self, obj):
         if not obj or not obj.pk:

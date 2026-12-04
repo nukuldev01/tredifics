@@ -349,3 +349,59 @@ class InactiveRowsHiddenTests(APITestCase):
         data = self.client.get("/api/products/faq-kurti/").data
         self.assertEqual([f["question"] for f in data["faqs"]], ["Shown?"])
         self.assertEqual(data["showcase"], [])
+
+
+@_ovr(STATICFILES_STORAGE="django.contrib.staticfiles.storage.StaticFilesStorage")
+class ProductListPageTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            username="lister", email="lister@example.com", password="pw-12345-x")
+        self.client.force_login(self.admin)
+        self.kurti = Category.objects.create(name="Kurti", slug="kurti")
+        self.dress = Category.objects.create(name="Dress", slug="dress")
+        red = Color.objects.create(name="Maroon", hex_code="#800000")
+        self.p = Product.objects.create(name="Maroon Kurta Set", slug="maroon", category=self.kurti,
+                                        price=Decimal("2599"), sale_price=Decimal("1221"))
+        for size in ("XL", "S", "M"):
+            ProductVariant.objects.create(product=self.p, size=size, color=red, stock=15)
+
+    def test_list_shows_new_columns(self):
+        res = self.client.get("/admin/catalog/product/")
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode()
+        for text in ("₹1,221", "MRP ₹2,599", "In stock", "#800000", "Edit", "Delete", "(Total)"):
+            self.assertIn(text, html)
+        # sizes in S, M, XL order
+        self.assertLess(html.index(">S<"), html.index(">M<"))
+        self.assertLess(html.index(">M<"), html.index(">XL<"))
+
+    def test_low_and_out_of_stock_badges(self):
+        ProductVariant.objects.filter(product=self.p).update(stock=1)
+        self.assertContains(self.client.get("/admin/catalog/product/"), "Low stock")
+        ProductVariant.objects.filter(product=self.p).update(stock=0)
+        self.assertContains(self.client.get("/admin/catalog/product/"), "Out of stock")
+
+    def test_move_to_category_action(self):
+        self.client.post("/admin/catalog/product/", {
+            "action": "move_to_category", "_selected_action": [self.p.pk],
+            "category": self.dress.pk})
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.category, self.dress)
+
+    def test_move_without_category_changes_nothing(self):
+        self.client.post("/admin/catalog/product/", {
+            "action": "move_to_category", "_selected_action": [self.p.pk]})
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.category, self.kurti)
+
+    def test_category_editable_in_list(self):
+        res = self.client.get("/admin/catalog/product/")
+        self.assertContains(res, 'name="form-0-category"')
+        res = self.client.post("/admin/catalog/product/", {
+            "form-TOTAL_FORMS": "1", "form-INITIAL_FORMS": "1",
+            "form-MIN_NUM_FORMS": "0", "form-MAX_NUM_FORMS": "1000",
+            "form-0-id": str(self.p.pk), "form-0-category": str(self.dress.pk),
+            "_save": "Save"})
+        self.assertEqual(res.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.category, self.dress)

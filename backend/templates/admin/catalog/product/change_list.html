@@ -1,0 +1,19 @@
+{% extends "admin/change_list.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* Product list: roomy rows like a store dashboard */
+  #result_list td, #result_list th { vertical-align: middle; }
+  #result_list td.field-thumb img { height: 84px !important; max-width: 68px !important; border-radius: 6px !important; }
+  #result_list td.field-name, #result_list th.column-name { min-width: 170px; }
+  #result_list td.field-name a { font-weight: 600; font-size: 14px; }
+  #result_list td.field-sku { white-space: nowrap; font-size: 12px; }
+  #result_list td.field-category select { max-width: 130px; }
+  #result_list td.field-sizes_col { min-width: 150px; }
+  #result_list td.field-sizes_col div { display: flex; flex-wrap: wrap; gap: 3px; max-width: 170px !important; }
+  #result_list td.field-colors_col div { display: flex; flex-wrap: wrap; gap: 3px; max-width: 90px !important; }
+  #result_list td.field-price_col, #result_list td.field-stock_badge,
+  #result_list td.field-row_actions { white-space: nowrap; }
+  #result_list td.field-stock_total { text-align: center; }
+  #result_list tbody tr:hover { background: var(--darkened-bg); }
+</style>
+{% endblock %}
